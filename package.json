@@ -1,0 +1,29 @@
+{
+	"name": "pi-subagent-mini",
+	"version": "0.1.0",
+	"description": "Pi extension: run subagents in a split terminal pane with shared model memory, templated prompts, session digests and snippet-attached results",
+	"keywords": ["pi-package"],
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/kapojko/pi-subagent-mini.git"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-agent-core": "*",
+		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-agent-core": ">=0.87.1",
+		"@earendil-works/pi-ai": ">=0.87.1",
+		"@earendil-works/pi-coding-agent": ">=0.87.1",
+		"@earendil-works/pi-tui": ">=0.87.1",
+		"typescript": "*",
+		"@types/node": "*"
+	},
+	"scripts": {
+		"check": "tsc -p tsconfig.check.json",
+		"test": "node --test tests/*.test.ts"
+	}
+}
