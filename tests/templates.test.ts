@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandNameFor, discoverTemplates, parseFrontmatter, parseTemplate, renderTemplate } from "../extensions/subagent-mini/templates.ts";
+import { commandNameFor, discoverTemplates, parseFrontmatter, parseTemplate, renderTemplate, resolveShellTools } from "../extensions/subagent-mini/templates.ts";
 
 test("parseFrontmatter: quoted, unquoted and commented keys", () => {
 	const { data, body } = parseFrontmatter(
@@ -44,6 +44,31 @@ test("renderTemplate: known placeholders substituted, unknown left alone, empty 
 
 test("commandNameFor: sub-<stem>", () => {
 	assert.equal(commandNameFor({ name: "review" }), "sub-review");
+});
+
+test("resolveShellTools: template 'bash' becomes the shell the parent has active", () => {
+	const tools = ["read", "bash", "grep", "find", "ls"];
+	// Windows setup: defaultTools ["-bash", "+powershell"]
+	assert.deepEqual(resolveShellTools(tools, ["read", "edit", "write", "grep", "find", "powershell"]), ["read", "powershell", "grep", "find", "ls"]);
+	// Linux / default bash setup: unchanged
+	assert.deepEqual(resolveShellTools(tools, ["read", "bash", "edit", "write"]), tools);
+});
+
+test("resolveShellTools: pwsh child allowlist names only one shell, position preserved, deduped", () => {
+	const parent = ["read", "bash"];
+	// powershell in the template is mapped to the parent's bash
+	assert.deepEqual(resolveShellTools(["read", "powershell", "grep"], parent), ["read", "bash", "grep"]);
+	// both names listed collapse to the single parent shell
+	assert.deepEqual(resolveShellTools(["bash", "read", "powershell"], parent), ["bash", "read"]);
+});
+
+test("resolveShellTools: no change when the template names no shell or the parent's shell is ambiguous", () => {
+	const noShell = ["read", "grep", "find", "ls"];
+	assert.deepEqual(resolveShellTools(noShell, ["read", "powershell"]), noShell);
+	const tools = ["read", "bash"];
+	assert.deepEqual(resolveShellTools(tools, ["bash", "powershell"]), tools);
+	assert.deepEqual(resolveShellTools(tools, ["read"]), tools);
+	assert.deepEqual(resolveShellTools(tools, []), tools);
 });
 
 test("discoverTemplates: sorted, skips non-md and invalid names, missing dir yields []", async () => {

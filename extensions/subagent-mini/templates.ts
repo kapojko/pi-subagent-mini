@@ -6,7 +6,9 @@
  *
  * Frontmatter keys (a small `key: value` subset, no YAML dependency):
  *   description  — shown in command completion
- *   tools        — comma-separated --tools allowlist for the child (optional)
+ *   tools        — comma-separated --tools allowlist for the child (optional);
+ *                  shell names (bash/powershell) are resolved to the shell the
+ *                  parent session actually has active, see resolveShellTools
  *
  * Placeholders substituted into the body:
  *   {{session_file}}  absolute path of the shortened-session digest
@@ -107,6 +109,40 @@ export async function discoverTemplates(promptsDir: string): Promise<SubagentTem
 		}
 	}
 	return templates;
+}
+
+const SHELL_TOOL_NAMES = ["bash", "powershell"];
+
+/**
+ * Templates name the shell tool `bash` for portability, but the child receives an
+ * explicit `--tools` allowlist, and Pi treats that allowlist as a hard filter on
+ * active tools (even `setActiveTools` cannot add a name outside it). On Windows
+ * with `defaultTools: ["-bash", "+powershell"]` the parent's shell is
+ * `powershell`; pi-powershell-mini then swaps `bash` → `powershell` on the
+ * child's session start, the allowlist drops `powershell`, and the child is left
+ * with no shell tool at all. Resolve shell entries to the parent's active shell
+ * tool so the allowlist names the tool the child will really end up with.
+ *
+ * Returns the list unchanged when the parent has both shell tools, neither, or
+ * when the template names no shell tool.
+ */
+export function resolveShellTools(tools: string[], parentActiveTools: string[]): string[] {
+	const parentShells = SHELL_TOOL_NAMES.filter((name) => parentActiveTools.includes(name));
+	if (parentShells.length !== 1) return tools;
+	const shell = parentShells[0]!;
+	let replaced = false;
+	const resolved: string[] = [];
+	for (const tool of tools) {
+		if (!SHELL_TOOL_NAMES.includes(tool)) {
+			resolved.push(tool);
+			continue;
+		}
+		if (replaced) continue;
+		replaced = true;
+		resolved.push(shell);
+	}
+	if (!replaced) return tools;
+	return [...new Set(resolved)];
 }
 
 export function commandNameFor(template: Pick<SubagentTemplate, "name">): string {

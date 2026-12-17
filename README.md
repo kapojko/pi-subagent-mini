@@ -105,7 +105,7 @@ tools: read,bash,grep,find,ls
 ```
 
 - `description` is shown in command completion.
-- `tools` becomes `--tools` for the child, so the review subagent literally has no `write`/`edit` tools (the prompt additionally forbids modifying the repo; `bash` can still modify files if a model insists — the allowlist is the guard, the prompt is the rule).
+- `tools` becomes `--tools` for the child, so the review subagent literally has no `write`/`edit` tools (the prompt additionally forbids modifying the repo; a shell tool can still modify files if a model insists — the allowlist is the guard, the prompt is the rule). Shell names in it (`bash` / `powershell`) are resolved at launch to whichever shell tool the parent session has active (e.g. `powershell` under `defaultTools: ["-bash", "+powershell"]`), so write `bash` in the template and the child gets the same shell you use.
 - Add any new `prompts/<name>.md` to create `/sub-<name>`.
 
 The shipped prompt asks the agent to inspect `git status`, `git diff`, `git diff --cached` and untracked files, report findings only (severity-ordered, with file:line), and consult the digest path only if it needs the intent behind the changes.
@@ -162,7 +162,7 @@ Registered by this extension for the child process; you normally never type them
 - `/sub-review` snapshot of the session is taken when the command runs; later turns in the main session are not in that run's digest.
 - `{{sub}}` snippets resolve from finished runs only (`result.md` non-empty). A pending run warns and leaves the snippet unchanged.
 - The digest keeps only text: images appear as `[image]`, thinking/tool traffic is dropped, user `!` bash commands are not included.
-- `tools:` in a template is an allowlist for the child's tool declarations; a shell tool (`bash`/`powershell`) can still write to disk. Read-only behaviour therefore relies on the prompt plus omitting `edit`/`write`.
+- `tools:` in a template is an allowlist for the child's tool declarations; a shell tool (`bash`/`powershell`) can still write to disk. Read-only behaviour therefore relies on the prompt plus omitting `edit`/`write`. If a template names a shell tool, it must be the one the parent session has active: `--tools` is a hard filter, and a shell-swapping extension (pi-powershell-mini) that replaces `bash` with `powershell` in the child can leave the allowlist naming a tool the child no longer has; subagent-mini rewrites shell names to the parent's active shell tool to prevent that.
 - In Windows Terminal `wt.exe -w 0` targets the most recently used window; with several WT windows open the pane may land in another one. There is no tracking or cleanup of opened panes, and no automatic pruning of run directories.
 - `PI_SUBAGENT_DRY_RUN=1` reports success without launching anything, so nothing will write `result.md`.
 - Linux/macOS without tmux gets the manual command only (stub for future multiplexer/terminal support).

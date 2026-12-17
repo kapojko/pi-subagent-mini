@@ -1,6 +1,6 @@
 {
 	"name": "pi-subagent-mini",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Pi extension: run subagents in a split terminal pane with shared model memory, templated prompts, session digests and snippet-attached results",
 	"keywords": ["pi-package"],
 	"license": "MIT",

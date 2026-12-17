@@ -49,7 +49,7 @@ import {
 	type RunMeta,
 } from "./runs.ts";
 import { buildLaunchPlan, executeLaunch, getPiInvocation, type LaunchResult } from "./terminal.ts";
-import { commandNameFor, discoverTemplates, renderTemplate, type SubagentTemplate } from "./templates.ts";
+import { commandNameFor, discoverTemplates, renderTemplate, resolveShellTools, type SubagentTemplate } from "./templates.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ENTRY_PATH = fileURLToPath(import.meta.url);
@@ -215,7 +215,8 @@ export default async function (pi: ExtensionAPI) {
 
 		const result = await launchSubagent(ctx, {
 			model,
-			tools: template.tools,
+			tools: template.tools ? resolveShellTools(template.tools, pi.getActiveTools()) : undefined,
+
 			promptFile: run.promptPath,
 			resultPath: run.resultPath,
 			sessionName: `subagent:${template.name}`,
