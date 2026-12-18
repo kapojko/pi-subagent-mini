@@ -13,8 +13,9 @@
  *   {{sub:review:<idPrefix>}}  result of a specific run (id prefix match)
  */
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SNIPPET_RE } from "./snippets.ts";
 
 export const META_FILE = "meta.json";
 export const DIGEST_FILE = "session.md";
@@ -83,7 +84,26 @@ export async function createRun(runsRoot: string, meta: RunMeta): Promise<RunFil
 }
 
 export async function writeRunFile(path: string, text: string): Promise<void> {
-	await writeFile(path, text, "utf8");
+	await writeFileAtomic(path, text);
+}
+
+/**
+ * Write content so concurrent readers never observe a half-written file:
+ * write a temp file in the same directory, then rename over the target.
+ * Windows cannot rename over an existing file, so there the target is removed
+ * first — a microsecond window in which readers see "not found" (handled as a
+ * missing result) rather than truncated content.
+ */
+export async function writeFileAtomic(path: string, content: string): Promise<void> {
+	const tmpPath = `${path}.${randomBytes(4).toString("hex")}.tmp`;
+	await writeFile(tmpPath, content, "utf8");
+	try {
+		if (process.platform === "win32") await rm(path, { force: true });
+		await rename(tmpPath, path);
+	} catch (error) {
+		await rm(tmpPath, { force: true });
+		throw error;
+	}
 }
 
 function isRunMeta(value: unknown): value is RunMeta {
@@ -152,9 +172,6 @@ export async function readRunResult(run: Pick<RunInfo, "dir">): Promise<string> 
 export function formatResultBlock(run: Pick<RunInfo, "id" | "template" | "createdAt">, content: string): string {
 	return `<subagent-result template="${run.template}" run="${run.id}" at="${run.createdAt}">\n${content.trim()}\n</subagent-result>`;
 }
-
-/** {{sub}}, {{sub:review}}, {{sub:review:20261215-1015}} */
-export const SNIPPET_RE = /\{\{sub(?::([A-Za-z0-9_-]+))?(?::([A-Za-z0-9_-]+))?\}\}/g;
 
 export interface SnippetExpansion {
 	text: string;

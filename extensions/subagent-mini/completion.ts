@@ -11,14 +11,12 @@
  */
 import type { AutocompleteItem, AutocompleteProvider, AutocompleteSuggestions } from "@earendil-works/pi-tui";
 import { pickRun, type RunInfo } from "./runs.ts";
+import { SNIPPET_PREFIX_RE } from "./snippets.ts";
 
 export interface SnippetCompletionOptions {
 	templates: ReadonlyArray<{ name: string; description: string }>;
 	listRuns: () => Promise<RunInfo[]>;
 }
-
-/** Matches a partially typed snippet at the end of the text before the cursor: {{, {{s, {{su, {{sub, {{sub:rev… */
-export const SNIPPET_PREFIX_RE = /\{\{(?:s(?:u(?:b(?::[A-Za-z0-9_-]*)?)?)?)?$/;
 
 function isSnippetCompletion(prefix: string): boolean {
 	return prefix.startsWith("{{");

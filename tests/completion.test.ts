@@ -7,8 +7,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
-import { SNIPPET_PREFIX_RE, wrapSnippetAutocomplete } from "../extensions/subagent-mini/completion.ts";
+import { wrapSnippetAutocomplete } from "../extensions/subagent-mini/completion.ts";
 import type { RunInfo } from "../extensions/subagent-mini/runs.ts";
+import { SNIPPET_PREFIX_RE } from "../extensions/subagent-mini/snippets.ts";
 
 const signal = new AbortController().signal;
 

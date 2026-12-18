@@ -95,13 +95,17 @@ export function buildDigest(messages: readonly DigestMessage[], meta: DigestMeta
 	return `${header.join("\n")}\n\n---\n\n${body}\n`;
 }
 
-/** The last assistant text in the projection — what a settled child run returns as its answer. */
+/**
+ * The last final assistant answer in the projection — what a settled child run
+ * returns as its answer. Uses the same strict rules as the digest (see
+ * isFinalAssistant): messages carrying tool calls and error/aborted/pending
+ * turns are skipped, so an aborted or garbled turn can never become the result.
+ */
 export function finalAnswerText(messages: readonly DigestMessage[]): string | undefined {
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
 		const message = messages[index];
-		if (!message || message.role !== "assistant") continue;
-		const text = contentText(message.content);
-		if (text !== "") return text;
+		if (!message || !isFinalAssistant(message)) continue;
+		return contentText(message.content);
 	}
 	return undefined;
 }

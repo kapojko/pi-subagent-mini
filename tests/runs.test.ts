@@ -4,7 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,6 +17,7 @@ import {
 	pickRun,
 	readRunResult,
 	RESULT_FILE,
+	writeFileAtomic,
 	writeRunFile,
 	type RunInfo,
 	type RunMeta,
@@ -128,6 +129,20 @@ test("expandSnippets: ignores non-snippet braces and account for template names 
 	const result = await expandSnippets("{{not-sub}} {{sub:my-template}}", runs, async () => "X");
 	assert.equal(result.errors.length, 0);
 	assert.match(result.text, /^\{\{not-sub\}\} <subagent-result template="my-template"/);
+});
+
+test("writeFileAtomic: replaces content and leaves no temp files", async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-subagent-atomic-"));
+	try {
+		const path = join(root, RESULT_FILE);
+		await writeFileAtomic(path, "first\n");
+		assert.equal(await readFile(path, "utf8"), "first\n");
+		await writeFileAtomic(path, "second\n");
+		assert.equal(await readFile(path, "utf8"), "second\n");
+		assert.deepEqual(await readdir(root), [RESULT_FILE], "no stray temp files left behind");
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 test("formatResultBlock: tag carries template, run id and timestamp", () => {

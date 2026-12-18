@@ -4,7 +4,7 @@ Minimal subagent extension for the [pi coding agent](https://pi.dev): pick a mod
 
 ```
 /sub [prompt]                pick a model, split the terminal, launch pi there with that model
-/sub-review [extra focus]    same, plus shortened session digest + prompts/review.md
+/sub-review [extra focus]    same, plus shortened session digest + subagent-prompts/review.md
 /sub-result [filter]         list finished runs; insert a result block into the editor
 
 {{sub}}                      prompt snippet: newest result of any template
@@ -56,7 +56,7 @@ The parent also makes sure the child can load this extension and see the same ag
 
 ### 3. Templates and the shortened session
 
-Each `prompts/<name>.md` file in this repository becomes a command `/sub-<name>` (v1 ships `prompts/review.md` → `/sub-review`). `/reload` picks up added or edited templates.
+Each `subagent-prompts/<name>.md` file in this repository becomes a command `/sub-<name>` (v1 ships `subagent-prompts/review.md` → `/sub-review`). `/reload` picks up added or edited templates. The directory is deliberately **not** named `prompts/`: that is a pi package conventional resource directory, so pi would additionally load the same files as native prompt templates (with `$1`-style arguments) and register a duplicate command whose `{{…}}` placeholders never render.
 
 A templated run:
 
@@ -87,7 +87,7 @@ The main session never gets the result injected automatically. Two user-controll
 Fix the issues from {{sub:review}} and add tests for the critical ones.
 ```
 
-becomes `Fix the issues from` + a `<subagent-result template="review" run="…" at="…">…</subagent-result>` block + your text. Also `{{sub}}` (newest finished run of any template) and `{{sub:review:20261215-1015}}` (run id prefix). A snippet with no matching finished run is left untouched and reported with a warning. Typing `{{` offers autocomplete for the available templates.
+becomes `Fix the issues from` + a `<subagent-result template="review" run="…" at="…">…</subagent-result>` block + your text. Also `{{sub}}` (newest finished run of any template — including bare `/sub` runs, which are recorded under the template name `sub`) and `{{sub:review:20261215-1015}}` (run id prefix). A snippet with no matching finished run is left untouched and reported with a warning. Typing `{{` offers autocomplete for the available templates.
 
 **Editor insertion** — `/sub-result` lists runs (template, time, id, ready/pending, model); picking one pastes the same result block into the editor so you can write your own prompt around it. `/sub-result review` filters by template or run id prefix.
 
@@ -95,7 +95,7 @@ Results are also plain files: `<agentDir>/subagent-mini/runs/<runId>/result.md`.
 
 ## Review template
 
-`prompts/review.md` is a normal prompt file you can tune without touching the code. Its frontmatter:
+`subagent-prompts/review.md` is a normal prompt file you can tune without touching the code. Its frontmatter:
 
 ```markdown
 ---
@@ -106,7 +106,7 @@ tools: read,bash,grep,find,ls
 
 - `description` is shown in command completion.
 - `tools` becomes `--tools` for the child, so the review subagent literally has no `write`/`edit` tools (the prompt additionally forbids modifying the repo; a shell tool can still modify files if a model insists — the allowlist is the guard, the prompt is the rule). Shell names in it (`bash` / `powershell`) are resolved at launch to whichever shell tool the parent session has active (e.g. `powershell` under `defaultTools: ["-bash", "+powershell"]`), so write `bash` in the template and the child gets the same shell you use.
-- Add any new `prompts/<name>.md` to create `/sub-<name>`.
+- Add any new `subagent-prompts/<name>.md` to create `/sub-<name>`.
 
 The shipped prompt asks the agent to inspect `git status`, `git diff`, `git diff --cached` and untracked files, report findings only (severity-ordered, with file:line), and consult the digest path only if it needs the intent behind the changes.
 
@@ -115,11 +115,12 @@ The shipped prompt asks the agent to inspect `git status`, `git diff`, `git diff
 ```
 ~/.pi/agent/subagent-mini.json                     last selected model + thinking level
 ~/.pi/agent/subagent-mini/runs/<runId>/meta.json   template, time, model, session, cwd
-~/.pi/agent/subagent-mini/runs/<runId>/session.md  shortened-session digest
-~/.pi/agent/subagent-mini/runs/<runId>/prompt.md   rendered prompt sent to the child
+~/.pi/agent/subagent-mini/runs/<runId>/session.md  shortened-session digest (templated runs)
+~/.pi/agent/subagent-mini/runs/<runId>/prompt.md   prompt sent to the child (rendered template, or the initial prompt of a bare `/sub <prompt>`)
 ~/.pi/agent/subagent-mini/runs/<runId>/result.md   child's final answer (written on settle)
-~/.pi/agent/subagent-mini/prompts/<id>.md          initial prompt file for a bare `/sub <prompt>`
 ```
+
+Bare `/sub` runs get a run directory too (template `sub`, no `session.md` digest, `prompt.md` only when you passed a prompt), so their outcomes are retrievable through `{{sub}}` and `/sub-result` like templated runs. Result files are written atomically (temp file + rename), so a snippet never picks up a half-written answer.
 
 `<agentDir>` is Pi's agent directory (`~/.pi/agent` by default; respects `--agent-dir` / `PI_CODING_AGENT_DIR`). `<runId>` looks like `20261215-101530-review-ab12` (timestamp, template, 4 random hex chars), so lexical order is newest-first. No automatic cleanup in v1.
 
@@ -153,7 +154,7 @@ Registered by this extension for the child process; you normally never type them
 
 - Runs an **interactive** pi in a terminal pane you can watch, steer and continue, instead of a headless `--mode json -p` subprocess.
 - Model is chosen with a picker and remembered; the child session's usage is not counted in the parent session's totals.
-- Templates live in this repo's `prompts/` and commands are auto-registered as `/sub-<name>`.
+- Templates live in this repo's `subagent-prompts/` and commands are auto-registered as `/sub-<name>`.
 - Results are attached by you (snippet or `/sub-result`), not injected automatically.
 
 ## Limits

@@ -1,8 +1,11 @@
 /**
  * Prompt templates: one Markdown file per subagent template, discovered from
- * the repository's prompts/ directory. The file stem names the command
- * (/sub-<stem>), the frontmatter describes and configures it, and the body is
- * the prompt sent to the child pi.
+ * the repository's subagent-prompts/ directory. The directory is deliberately
+ * not named prompts/: that is a pi package conventional resource directory,
+ * and pi would additionally load the same files as native prompt templates
+ * ($1-style arguments) and register a broken duplicate command. The file stem
+ * names the command (/sub-<stem>), the frontmatter describes and configures it,
+ * and the body is the prompt sent to the child pi.
  *
  * Frontmatter keys (a small `key: value` subset, no YAML dependency):
  *   description  — shown in command completion
@@ -87,11 +90,11 @@ export function parseTemplate(name: string, text: string, path: string): Subagen
 	};
 }
 
-/** Read prompts/*.md in sorted order. A missing directory yields no templates. */
-export async function discoverTemplates(promptsDir: string): Promise<SubagentTemplate[]> {
+/** Read subagent-prompts/*.md in sorted order. A missing directory yields no templates. */
+export async function discoverTemplates(templateDir: string): Promise<SubagentTemplate[]> {
 	let entries: string[];
 	try {
-		entries = await readdir(promptsDir);
+		entries = await readdir(templateDir);
 	} catch {
 		return [];
 	}
@@ -100,7 +103,7 @@ export async function discoverTemplates(promptsDir: string): Promise<SubagentTem
 		if (!entry.toLowerCase().endsWith(".md")) continue;
 		const name = entry.slice(0, -3).toLowerCase();
 		if (!TEMPLATE_NAME_RE.test(name)) continue;
-		const path = join(promptsDir, entry);
+		const path = join(templateDir, entry);
 		try {
 			const text = await readFile(path, "utf8");
 			templates.push(parseTemplate(name, text, path));

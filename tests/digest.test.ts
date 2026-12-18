@@ -234,3 +234,35 @@ test("finalAnswerText: last assistant text in the projection", () => {
 	);
 	assert.equal(finalAnswerText([{ role: "user", content: "q" }]), undefined);
 });
+
+test("finalAnswerText: strict rules — tool-call and aborted turns never become the result", () => {
+	assert.equal(
+		finalAnswerText([
+			{ role: "assistant", content: [{ type: "text", text: "earlier final" }] },
+			{ role: "user", content: "re-check" },
+			{
+				role: "assistant",
+				stopReason: "toolUse",
+				content: [
+					{ type: "text", text: "INTERMEDIATE WITH TOOL CALL" },
+					{ type: "toolCall", id: "1", name: "bash", arguments: {} },
+				],
+			},
+		]),
+		"earlier final",
+		"tool-call messages are skipped, like in the digest",
+	);
+	assert.equal(
+		finalAnswerText([
+			{ role: "assistant", content: [{ type: "text", text: "good answer" }] },
+			{ role: "assistant", stopReason: "aborted", content: [{ type: "text", text: "half-typed" }] },
+		]),
+		"good answer",
+		"aborted turns do not overwrite the result",
+	);
+	assert.equal(
+		finalAnswerText([{ role: "assistant", stopReason: "error", content: [{ type: "text", text: "boom" }] }]),
+		undefined,
+		"error turns produce no result",
+	);
+});

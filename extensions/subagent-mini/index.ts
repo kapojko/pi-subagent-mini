@@ -4,11 +4,16 @@
  * /sub [prompt]              pick a model, then launch the same pi (pi or
  *                            pi-bolt) in a split pane at the session cwd, with
  *                            the chosen model and an optional first prompt.
- * /sub-<template> [focus]    one command per prompts/<template>.md file (v1
- *                            ships /sub-review). Writes a shortened-session
- *                            digest + rendered prompt into a run directory and
- *                            launches the child with that prompt, the
- *                            template's tool allowlist and a result path.
+ *                            Like templated runs, a bare /sub gets a run
+ *                            directory (template "sub") and a result file, so
+ *                            its outcome is retrievable via {{sub}} and
+ *                            /sub-result.
+ * /sub-<template> [focus]    one command per subagent-prompts/<template>.md
+ *                            file (v1 ships /sub-review). Writes a
+ *                            shortened-session digest + rendered prompt into a
+ *                            run directory and launches the child with that
+ *                            prompt, the template's tool allowlist and a
+ *                            result path.
  * /sub-result [filter]       list finished runs; insert a result block into
  *                            the editor so you can add your own prompt around it.
  *
@@ -26,13 +31,13 @@
  * Config: <agentDir>/subagent-mini.json (last selected model + thinking level).
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { wrapSnippetAutocomplete } from "./completion.ts";
-import { dataDir, modelSpec, readConfig, runsDir, saveLastModel, type SubagentConfig, type SubagentModel } from "./config.ts";
+import { modelSpec, readConfig, runsDir, saveLastModel, type SubagentConfig, type SubagentModel } from "./config.ts";
 import { buildDigest, finalAnswerText, type DigestMessage } from "./digest.ts";
 import { pickModel, pickThinking } from "./picker.ts";
 import {
@@ -44,6 +49,7 @@ import {
 	readRunMeta,
 	readRunResult,
 	RESULT_FILE,
+	writeFileAtomic,
 	writeRunFile,
 	type RunInfo,
 	type RunMeta,
@@ -58,9 +64,18 @@ const PROMPT_FLAG = "subagent-prompt";
 const RESULT_FLAG = "subagent-result";
 const STATUS_KEY = "sub";
 const STATUS_TEXT = "🤖 sub";
+/** Template recorded for bare /sub runs, so {{sub}} and /sub-result can fetch their results. */
+const BARE_TEMPLATE = "sub";
 
-function promptsDir(): string {
-	const candidates = [join(HERE, "..", "..", "prompts"), join(HERE, "prompts")];
+/**
+ * Template directory: this repository's subagent-prompts/ (or a directory
+ * next to the extension file). Deliberately not named prompts/: that is a pi
+ * package conventional resource directory, and pi would additionally load the
+ * same files as native prompt templates ($1-style arguments) and register a
+ * broken duplicate command.
+ */
+function templateDir(): string {
+	const candidates = [join(HERE, "..", "..", "subagent-prompts"), join(HERE, "subagent-prompts")];
 	return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]!;
 }
 
@@ -79,7 +94,7 @@ export default async function (pi: ExtensionAPI) {
 	// Child-side flags: parent marks the child and passes prompt/result file paths.
 	// Files instead of a prompt argument keep the command line short and immune to
 	// Windows Terminal / tmux quoting rules, and the boolean child flag still
-	// marks a bare /sub session (no prompt, no result file) as a subagent child.
+	// marks a session launched without a prompt or result file as a subagent child.
 	pi.registerFlag(CHILD_FLAG, {
 		description: "pi-subagent-mini: mark this session as a subagent child",
 		type: "boolean",
@@ -94,7 +109,7 @@ export default async function (pi: ExtensionAPI) {
 		type: "string",
 	});
 
-	const templates = await discoverTemplates(promptsDir());
+	const templates = await discoverTemplates(templateDir());
 	let childMode = false;
 	let childResultPath: string | undefined;
 
@@ -123,12 +138,16 @@ export default async function (pi: ExtensionAPI) {
 		sessionName?: string;
 	}
 
-	async function writePromptFile(agentDir: string, prompt: string): Promise<string> {
-		const dir = join(dataDir(agentDir), "prompts");
-		await mkdir(dir, { recursive: true });
-		const path = join(dir, `${newRunId("sub")}.md`);
-		await writeFile(path, prompt, "utf8");
-		return path;
+	function buildRunMeta(ctx: ExtensionCommandContext, template: string, model: SubagentModel, id: string, createdAt: string): RunMeta {
+		return {
+			id,
+			template,
+			createdAt,
+			cwd: ctx.cwd,
+			...(ctx.sessionManager.getSessionId() ? { sessionId: ctx.sessionManager.getSessionId() } : {}),
+			...(ctx.sessionManager.getSessionFile() ? { sessionFile: ctx.sessionManager.getSessionFile() as string } : {}),
+			model: { provider: model.provider, id: model.id, ...(model.thinking ? { thinking: model.thinking } : {}) },
+		};
 	}
 
 	async function launchSubagent(ctx: ExtensionCommandContext, options: LaunchOptions): Promise<LaunchResult> {
@@ -184,16 +203,7 @@ export default async function (pi: ExtensionAPI) {
 
 		const id = newRunId(template.name);
 		const createdAt = new Date().toISOString();
-		const meta: RunMeta = {
-			id,
-			template: template.name,
-			createdAt,
-			cwd: ctx.cwd,
-			...(ctx.sessionManager.getSessionId() ? { sessionId: ctx.sessionManager.getSessionId() } : {}),
-			...(ctx.sessionManager.getSessionFile() ? { sessionFile: ctx.sessionManager.getSessionFile() as string } : {}),
-			model: { provider: model.provider, id: model.id, ...(model.thinking ? { thinking: model.thinking } : {}) },
-		};
-		const run = await createRun(runsDir(agentDir), meta);
+		const run = await createRun(runsDir(agentDir), buildRunMeta(ctx, template.name, model, id, createdAt));
 
 		const projection = ctx.sessionManager.buildSessionProjection();
 		const digest = buildDigest(projection.messages as unknown as DigestMessage[], {
@@ -263,8 +273,9 @@ export default async function (pi: ExtensionAPI) {
 		const messages = ctx.sessionManager.buildSessionProjection().messages as unknown as DigestMessage[];
 		const text = finalAnswerText(messages);
 		if (!text) return;
+		const content = text.endsWith("\n") ? text : `${text}\n`;
 		await mkdir(dirname(childResultPath), { recursive: true });
-		await writeFile(childResultPath, text.endsWith("\n") ? text : `${text}\n`, "utf8");
+		await writeFileAtomic(childResultPath, content);
 	});
 
 	// ── Result snippets ─────────────────────────────────────────────────
@@ -297,21 +308,25 @@ export default async function (pi: ExtensionAPI) {
 				ctx.ui.notify("pi-subagent-mini: nested subagents are disabled inside a subagent session", "warning");
 				return;
 			}
-			const config = await readConfig(getAgentDir());
+			const agentDir = getAgentDir();
+			const config = await readConfig(agentDir);
 			const model = await chooseModel(ctx, config);
 			if (!model) return;
+
 			const prompt = args.trim();
-			const promptFile = prompt ? await writePromptFile(getAgentDir(), prompt) : undefined;
+			const id = newRunId(BARE_TEMPLATE);
+			const createdAt = new Date().toISOString();
+			const run = await createRun(runsDir(agentDir), buildRunMeta(ctx, BARE_TEMPLATE, model, id, createdAt));
+			if (prompt) await writeRunFile(run.promptPath, prompt);
+
 			const result = await launchSubagent(ctx, {
 				model,
-				...(promptFile ? { promptFile } : {}),
+				...(prompt ? { promptFile: run.promptPath } : {}),
+				resultPath: run.resultPath,
 				sessionName: "subagent",
 			});
-			emit(
-				ctx,
-				`pi-subagent-mini: subagent (${modelSpec(model)}${model.thinking ? `:${model.thinking}` : ""}) — ${result.message}`,
-				result.ok ? "info" : "warning",
-			);
+			const head = `pi-subagent-mini: subagent run ${id} (${modelSpec(model)}${model.thinking ? `:${model.thinking}` : ""}) — ${result.message}`;
+			emit(ctx, `${head}\n  result: ${run.resultPath}`, result.ok ? "info" : "warning");
 		},
 	});
 
